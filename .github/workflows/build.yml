@@ -1,0 +1,92 @@
+name: Build DUO WORLD Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Find and extract the project ZIP
+        shell: bash
+        run: |
+          set -e
+          ZIP_FILE="$(find . -maxdepth 2 -type f -iname 'DUO_WORLD_GitHub_Project.zip' -print -quit)"
+          if [ -z "$ZIP_FILE" ]; then
+            ZIP_FILE="$(find . -maxdepth 2 -type f -iname '*.zip' -print -quit)"
+          fi
+          if [ -z "$ZIP_FILE" ]; then
+            echo "No project ZIP found. Upload DUO_WORLD_GitHub_Project.zip to the repository root."
+            exit 1
+          fi
+          mkdir -p project
+          unzip -q "$ZIP_FILE" -d project
+          if [ ! -f project/project.godot ]; then
+            FOUND="$(find project -name project.godot -print -quit)"
+            if [ -z "$FOUND" ]; then
+              echo "Could not find project.godot inside the ZIP."
+              exit 1
+            fi
+            ROOT="$(dirname "$FOUND")"
+            cp -a "$ROOT"/. project/
+          fi
+          test -f project/project.godot
+          echo "Project extracted successfully."
+
+      - name: Install Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: |
+          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Install Godot 4.4.1 and export templates
+        shell: bash
+        run: |
+          set -e
+          wget -q https://github.com/godotengine/godot/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip -O /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          sudo install /tmp/godot/Godot_v4.4.1-stable_linux.x86_64 /usr/local/bin/godot
+          wget -q https://github.com/godotengine/godot/releases/download/4.4.1-stable/Godot_v4.4.1-stable_export_templates.tpz -O /tmp/templates.tpz
+          mkdir -p ~/.local/share/godot/export_templates/4.4.1.stable
+          unzip -q /tmp/templates.tpz -d /tmp/godot-templates
+          cp /tmp/godot-templates/templates/* ~/.local/share/godot/export_templates/4.4.1.stable/
+
+      - name: Configure Android paths
+        shell: bash
+        run: |
+          mkdir -p ~/.config/godot
+          cat > ~/.config/godot/editor_settings-4.tres <<EOF
+          [gd_resource type="EditorSettings" format=3]
+          [resource]
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          EOF
+
+      - name: Import project and build APK
+        shell: bash
+        run: |
+          set -e
+          cd project
+          mkdir -p build
+          godot --headless --editor --path . --quit
+          godot --headless --path . --export-debug "Android" build/duo-world-debug.apk
+          test -s build/duo-world-debug.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DUO-WORLD-Android-APK
+          path: project/build/duo-world-debug.apk
+          if-no-files-found: error
