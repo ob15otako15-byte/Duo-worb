@@ -12,7 +12,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Find and extract the project ZIP
+      - name: Extract project ZIP
         shell: bash
         run: |
           set -e
@@ -21,7 +21,7 @@ jobs:
             ZIP_FILE="$(find . -maxdepth 2 -type f -iname '*.zip' -print -quit)"
           fi
           if [ -z "$ZIP_FILE" ]; then
-            echo "No project ZIP found. Upload DUO_WORLD_GitHub_Project.zip to the repository root."
+            echo "Project ZIP not found in repository root."
             exit 1
           fi
           mkdir -p project
@@ -29,27 +29,32 @@ jobs:
           if [ ! -f project/project.godot ]; then
             FOUND="$(find project -name project.godot -print -quit)"
             if [ -z "$FOUND" ]; then
-              echo "Could not find project.godot inside the ZIP."
+              echo "project.godot was not found inside the ZIP."
               exit 1
             fi
             ROOT="$(dirname "$FOUND")"
             cp -a "$ROOT"/. project/
           fi
           test -f project/project.godot
-          echo "Project extracted successfully."
 
-      - name: Install Java
+      - name: Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Install Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Install Android SDK packages
+        shell: bash
         run: |
-          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          set -e
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          SDKMANAGER="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}" -type f -name sdkmanager -print -quit)"
+          if [ -z "$SDKMANAGER" ]; then
+            echo "sdkmanager was not found in the installed Android SDK."
+            exit 1
+          fi
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
       - name: Install Godot 4.4.1 and export templates
         shell: bash
